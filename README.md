@@ -6,7 +6,7 @@ A darts game for Android phones and tablets in augmented reality, built in Unity
 
 ```mermaid
 flowchart LR
-  F[Find a wall] --> P[Tap to place the board]
+  F[Find a surface] --> P[Tap to place the board]
   P --> T[Flick to throw]
   T --> H[Dart sticks]
   H --> S[Score]
@@ -32,10 +32,9 @@ flowchart LR
 | `Assets/Editor/ARDartsProjectBuilder.cs` | Builds the playable scene and prefabs from code, and adds menu items to rebuild the scene and the Android APK |
 
 ## Building
-Open the folder in Unity Hub (the version is in `ProjectSettings/ProjectVersion.txt`) and let the packages resolve. If the scene is missing, run **Tools > AR Darts > Rebuild Playable Scene**. **Tools > AR Darts > Build Android APK** writes `Builds/ARDarts.apk`. It runs on ARCore-capable Android devices.
-
-## First opening
-Open the project in Unity 2020.3.49f1. The scene, prefabs and materials are rebuilt once by themselves; commit them afterwards. To build the app, choose **Tools > AR Darts > Build Android APK**.
+1. Open the folder in Unity 2020.3.49f1 and let the packages resolve.
+2. The first time, the scene, prefabs and materials are rebuilt by themselves; commit them afterwards. To do it by hand, choose **Tools > AR Darts > Rebuild Playable Scene**.
+3. **Tools > AR Darts > Build Android APK** writes `Builds/ARDarts.apk`. It runs on ARCore-capable Android devices.
 
 ## Tests
 `sh Tests/run.sh` checks the scoring (303 checks) on Windows without Unity.
