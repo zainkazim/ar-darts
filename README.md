@@ -2,6 +2,19 @@
 
 A darts game for Android phones and tablets in augmented reality, built in Unity with C#, AR Foundation and ARCore. ARKit is set up for iOS, but the iOS build hasn't been tested.
 
+## At a glance
+
+```mermaid
+flowchart LR
+  F[Find a wall] --> P[Tap to place the board]
+  P --> T[Flick to throw]
+  T --> H[Dart sticks]
+  H --> S[Score]
+  S --> T
+```
+
+**To use it:** open the folder in Unity, choose **Tools > AR Darts > Build Android APK**, and install the file on an ARCore phone.
+
 ## How it plays
 1. Move the phone slowly until a surface turns blue.
 2. Tap a wall or clear surface to place the dartboard.
