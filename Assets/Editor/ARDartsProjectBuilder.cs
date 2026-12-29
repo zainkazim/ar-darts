@@ -1,8 +1,11 @@
 using System.IO;
 using ARDarts;
 using UnityEditor;
+using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
@@ -17,6 +20,8 @@ namespace ARDartsEditor
     {
         private const string ScenePath = "Assets/Scenes/ARDarts.unity";
         private const string BoardPrefabPath = "Assets/Prefabs/Dartboard.prefab";
+        private const string BoardPicturePath = "Assets/Materials/Board Face.png";
+        private const string SurfacePrefabPath = "Assets/Prefabs/Surface.prefab";
         private const string DartPrefabPath = "Assets/Prefabs/Dart.prefab";
 
         [InitializeOnLoadMethod]
@@ -28,7 +33,8 @@ namespace ARDartsEditor
             SessionState.SetBool("ARDarts.AutoBuildAttempted", true);
             EditorApplication.delayCall += () =>
             {
-                if (!File.Exists(ScenePath))
+                // The painted board is made here, so an old checkout gets the finished scene on first opening.
+                if (!File.Exists(ScenePath) || !File.Exists(BoardPicturePath))
                     Build();
             };
         }
@@ -64,13 +70,17 @@ namespace ARDartsEditor
                 options = BuildOptions.None
             };
 
-            BuildPipeline.BuildPlayer(options);
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new System.InvalidOperationException("The APK was not built: " + report.summary.totalErrors + " errors.");
         }
 
         private static void EnsureFolders()
         {
             Directory.CreateDirectory("Assets/Scenes");
             Directory.CreateDirectory("Assets/Prefabs");
+            Directory.CreateDirectory("Assets/Materials");
+            AssetDatabase.Refresh();
         }
 
         private static GameObject CreateBoardPrefab()
@@ -81,43 +91,53 @@ namespace ARDartsEditor
             GameObject body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             body.name = "Board Body";
             body.transform.SetParent(root.transform, false);
-            body.transform.localScale = new Vector3(0.45f, 0.03f, 0.45f);
+            body.transform.localScale = new Vector3(0.45f, 0.015f, 0.45f);
             body.GetComponent<Renderer>().sharedMaterial = Material("Board Black", new Color(0.02f, 0.02f, 0.018f));
             Object.DestroyImmediate(body.GetComponent<Collider>());
             MeshCollider collider = body.AddComponent<MeshCollider>();
             collider.sharedMesh = body.GetComponent<MeshFilter>().sharedMesh;
 
-            CreateDisc(root.transform, "Outer Double Ring", 0.173f, new Color(0.75f, 0.05f, 0.05f), 0.018f);
-            CreateDisc(root.transform, "Triple Ring", 0.108f, new Color(0.05f, 0.45f, 0.18f), 0.02f);
-            CreateDisc(root.transform, "Outer Bull", 0.032f, new Color(0.05f, 0.45f, 0.18f), 0.023f);
-            CreateDisc(root.transform, "Inner Bull", 0.013f, new Color(0.85f, 0.05f, 0.05f), 0.026f);
-
-            for (int i = 0; i < 20; i++)
-            {
-                GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                marker.name = "Segment Marker " + i;
-                marker.transform.SetParent(root.transform, false);
-                marker.transform.localScale = new Vector3(0.0025f, 0.004f, 0.17f);
-                marker.transform.localPosition = Vector3.zero;
-                marker.transform.localRotation = Quaternion.Euler(0f, i * 18f, 0f);
-                marker.GetComponent<Renderer>().sharedMaterial = Material("Segment White", new Color(0.85f, 0.82f, 0.72f));
-                Object.DestroyImmediate(marker.GetComponent<Collider>());
-            }
+            GameObject face = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            face.name = "Board Face";
+            face.transform.SetParent(root.transform, false);
+            face.transform.localPosition = new Vector3(0f, 0.016f, 0f);
+            face.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            face.transform.localScale = Vector3.one * DartboardLayout.BoardRadius * 2f;
+            face.GetComponent<Renderer>().sharedMaterial = BoardFaceMaterial();
+            Object.DestroyImmediate(face.GetComponent<Collider>());
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, BoardPrefabPath);
             Object.DestroyImmediate(root);
             return prefab;
         }
 
-        private static void CreateDisc(Transform parent, string name, float radius, Color color, float y)
+        /// <summary>Paints the board from the scoring rules, so the picture and the score cannot disagree.</summary>
+        private static Material BoardFaceMaterial()
         {
-            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disc.name = name;
-            disc.transform.SetParent(parent, false);
-            disc.transform.localPosition = new Vector3(0f, y, 0f);
-            disc.transform.localScale = new Vector3(radius * 2f, 0.004f, radius * 2f);
-            disc.GetComponent<Renderer>().sharedMaterial = Material(name + " Material", color);
-            Object.DestroyImmediate(disc.GetComponent<Collider>());
+            const int size = 1024;
+            Texture2D picture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            Color32[] pixels = new Color32[size * size];
+            for (int row = 0; row < size; row++)
+            {
+                for (int column = 0; column < size; column++)
+                {
+                    float x = ((column + 0.5f) / size - 0.5f) * 2f * DartboardLayout.BoardRadius;
+                    float y = ((row + 0.5f) / size - 0.5f) * 2f * DartboardLayout.BoardRadius;
+                    int rgb = DartboardLayout.ColorAt(x, y);
+                    bool onBoard = x * x + y * y <= DartboardLayout.BoardRadius * DartboardLayout.BoardRadius;
+                    pixels[row * size + column] = new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, (byte)(onBoard ? 255 : 0));
+                }
+            }
+
+            picture.SetPixels32(pixels);
+            File.WriteAllBytes(BoardPicturePath, picture.EncodeToPNG());
+            Object.DestroyImmediate(picture);
+            AssetDatabase.ImportAsset(BoardPicturePath);
+
+            Material material = Material("Board Face", Color.white, "Unlit/Transparent Cutout");
+            material.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(BoardPicturePath);
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         private static GameObject CreateDartPrefab()
@@ -155,6 +175,16 @@ namespace ARDartsEditor
             return prefab;
         }
 
+        /// <summary>Tints every surface the phone has found, so the player can see where the board can go.</summary>
+        private static GameObject CreateSurfacePrefab()
+        {
+            GameObject root = new GameObject("Surface", typeof(ARPlane), typeof(MeshFilter), typeof(MeshRenderer), typeof(ARPlaneMeshVisualizer));
+            root.GetComponent<MeshRenderer>().sharedMaterial = Material("Surface", new Color(0.2f, 0.6f, 1f, 0.25f), "Sprites/Default");
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, SurfacePrefabPath);
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
         private static void CreateScene(GameObject boardPrefab, GameObject dartPrefab)
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -166,6 +196,7 @@ namespace ARDartsEditor
             ARSessionOrigin sessionOrigin = origin.AddComponent<ARSessionOrigin>();
             ARRaycastManager raycastManager = origin.AddComponent<ARRaycastManager>();
             ARPlaneManager planeManager = origin.AddComponent<ARPlaneManager>();
+            planeManager.planePrefab = CreateSurfacePrefab();
             ARAnchorManager anchorManager = origin.AddComponent<ARAnchorManager>();
 
             GameObject cameraObject = new GameObject("AR Camera");
@@ -181,7 +212,10 @@ namespace ARDartsEditor
             cameraObject.AddComponent<ARPoseDriver>();
             sessionOrigin.camera = camera;
 
-            GameObject canvas = CreateCanvas(out Text status, out Text score, out Text darts, out Button reset);
+            GameObject canvas = CreateCanvas(out Text status, out Text score, out Text darts, out Button reset, out Button move);
+
+            // Without this the Reset button cannot be pressed.
+            new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
 
             GameObject managerObject = new GameObject("AR Darts Game Manager");
             ARDartsGameManager manager = managerObject.AddComponent<ARDartsGameManager>();
@@ -196,6 +230,7 @@ namespace ARDartsEditor
             serialized.FindProperty("scoreText").objectReferenceValue = score;
             serialized.FindProperty("dartsText").objectReferenceValue = darts;
             serialized.FindProperty("resetButton").objectReferenceValue = reset;
+            serialized.FindProperty("moveButton").objectReferenceValue = move;
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -203,7 +238,7 @@ namespace ARDartsEditor
             Selection.activeObject = managerObject;
         }
 
-        private static GameObject CreateCanvas(out Text status, out Text score, out Text darts, out Button reset)
+        private static GameObject CreateCanvas(out Text status, out Text score, out Text darts, out Button reset, out Button move)
         {
             GameObject canvasObject = new GameObject("HUD");
             Canvas canvas = canvasObject.AddComponent<Canvas>();
@@ -236,10 +271,17 @@ namespace ARDartsEditor
 
             reset = ButtonElement(canvasObject.transform, "Reset");
             RectTransform resetRect = reset.GetComponent<RectTransform>();
-            resetRect.anchorMin = new Vector2(0.36f, 0.14f);
-            resetRect.anchorMax = new Vector2(0.64f, 0.20f);
+            resetRect.anchorMin = new Vector2(0.54f, 0.14f);
+            resetRect.anchorMax = new Vector2(0.94f, 0.20f);
             resetRect.offsetMin = Vector2.zero;
             resetRect.offsetMax = Vector2.zero;
+
+            move = ButtonElement(canvasObject.transform, "Move board");
+            RectTransform moveRect = move.GetComponent<RectTransform>();
+            moveRect.anchorMin = new Vector2(0.06f, 0.14f);
+            moveRect.anchorMax = new Vector2(0.46f, 0.20f);
+            moveRect.offsetMin = Vector2.zero;
+            moveRect.offsetMax = Vector2.zero;
 
             return canvasObject;
         }
@@ -257,6 +299,7 @@ namespace ARDartsEditor
             text.resizeTextMaxSize = size;
             text.color = Color.white;
             text.alignment = anchor;
+            text.raycastTarget = false;
             return text;
         }
 
@@ -278,11 +321,21 @@ namespace ARDartsEditor
             return button;
         }
 
-        private static Material Material(string name, Color color)
+        /// <summary>Saved as a file. A material that exists only in memory is lost when the prefab is saved, and shows up pink.</summary>
+        private static Material Material(string name, Color color, string shader = "Standard")
         {
-            Material material = new Material(Shader.Find("Standard"));
-            material.name = name;
-            material.color = color;
+            string path = "Assets/Materials/" + name + ".mat";
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(Shader.Find(shader));
+                AssetDatabase.CreateAsset(material, path);
+            }
+
+            material.shader = Shader.Find(shader);
+            if (material.HasProperty("_Color"))
+                material.color = color;
+            EditorUtility.SetDirty(material);
             return material;
         }
 
@@ -293,6 +346,15 @@ namespace ARDartsEditor
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.zainali.ardarts");
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "com.zainali.ardarts");
+            PlayerSettings.iOS.targetOSVersionString = "11.0";
+            PlayerSettings.iOS.cameraUsageDescription = "The camera shows the room and the dartboard in it.";
+            // Newer phones only install 64-bit apps.
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
+            // This ARCore version does not support Vulkan.
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.allowedAutorotateToLandscapeLeft = false;
             PlayerSettings.allowedAutorotateToLandscapeRight = false;
@@ -302,15 +364,21 @@ namespace ARDartsEditor
 
         private static void ConfigureXRLoaders()
         {
+            AssignLoader(BuildTargetGroup.Android, typeof(ARCoreLoader).FullName);
+            AssignLoader(BuildTargetGroup.iOS, "UnityEngine.XR.ARKit.ARKitLoader");
+        }
+
+        private static void AssignLoader(BuildTargetGroup target, string loader)
+        {
             XRGeneralSettingsPerBuildTarget settings = GetOrCreateXRSettings();
-            if (!settings.HasSettingsForBuildTarget(BuildTargetGroup.Android))
-                settings.CreateDefaultSettingsForBuildTarget(BuildTargetGroup.Android);
+            if (!settings.HasSettingsForBuildTarget(target))
+                settings.CreateDefaultSettingsForBuildTarget(target);
 
-            if (!settings.HasManagerSettingsForBuildTarget(BuildTargetGroup.Android))
-                settings.CreateDefaultManagerSettingsForBuildTarget(BuildTargetGroup.Android);
+            if (!settings.HasManagerSettingsForBuildTarget(target))
+                settings.CreateDefaultManagerSettingsForBuildTarget(target);
 
-            XRManagerSettings manager = settings.ManagerSettingsForBuildTarget(BuildTargetGroup.Android);
-            XRPackageMetadataStore.AssignLoader(manager, typeof(ARCoreLoader).FullName, BuildTargetGroup.Android);
+            if (!XRPackageMetadataStore.AssignLoader(settings.ManagerSettingsForBuildTarget(target), loader, target))
+                Debug.LogWarning("AR is not set up for " + target + ". Install that build module in Unity Hub if you need it.");
         }
 
         private static XRGeneralSettingsPerBuildTarget GetOrCreateXRSettings()

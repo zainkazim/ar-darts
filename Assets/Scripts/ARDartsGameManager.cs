@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
@@ -31,21 +32,46 @@ namespace ARDarts
         [SerializeField] private Text scoreText;
         [SerializeField] private Text dartsText;
         [SerializeField] private Button resetButton;
+        [SerializeField] private Button moveButton;
 
         private static readonly List<ARRaycastHit> RaycastHits = new List<ARRaycastHit>();
 
         private Transform board;
         private int totalScore;
         private int dartsThrown;
+        private int dartsLanded;
+        private int turnScore;
+        private const int DartsPerTurn = 3;
         private Vector2 touchStart;
         private float touchStartTime;
+        private bool touchBeganOnButton;
 
         private void Start()
         {
             if (resetButton != null)
                 resetButton.onClick.AddListener(ResetRound);
+            if (moveButton != null)
+                moveButton.onClick.AddListener(MoveBoard);
 
             UpdateUi("Scan a wall or clear surface, then tap to place the board.");
+        }
+
+        private void OnEnable()
+        {
+            ARSession.stateChanged += OnSessionChanged;
+        }
+
+        private void OnDisable()
+        {
+            ARSession.stateChanged -= OnSessionChanged;
+        }
+
+        private void OnSessionChanged(ARSessionStateChangedEventArgs change)
+        {
+            if (change.state == ARSessionState.Unsupported)
+                UpdateUi("This phone does not support augmented reality.");
+            else if (change.state == ARSessionState.NeedsInstall)
+                UpdateUi("Please install Google Play Services for AR.");
         }
 
         private void Update()
@@ -54,6 +80,11 @@ namespace ARDarts
                 return;
 
             Touch touch = Input.GetTouch(0);
+            if (touch.phase == TouchPhase.Began)
+                touchBeganOnButton = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touch.fingerId);
+            if (touchBeganOnButton)
+                return;
+
             if (board == null)
             {
                 TryPlaceBoard(touch);
@@ -63,16 +94,54 @@ namespace ARDarts
             HandleThrowTouch(touch);
         }
 
+        public void ReportMiss()
+        {
+            Land(0);
+        }
+
+        /// <summary>Takes the board and all darts away, so the board can be placed again.</summary>
+        public void MoveBoard()
+        {
+            if (board != null)
+                Destroy(board.gameObject);
+            board = null;
+            ShowSurfaces(true);
+            ResetRound();
+        }
+
+        /// <summary>The found surfaces are only needed until the board is placed.</summary>
+        private void ShowSurfaces(bool show)
+        {
+            if (planeManager == null)
+                return;
+            planeManager.enabled = show;
+            foreach (ARPlane plane in planeManager.trackables)
+                plane.gameObject.SetActive(show);
+        }
+
+        /// <summary>A turn is three darts, as in the real game. The total runs on.</summary>
+        private void Land(int score)
+        {
+            if (dartsLanded % DartsPerTurn == 0)
+                turnScore = 0;
+            dartsLanded++;
+            turnScore += score;
+            totalScore += score;
+            string result = score > 0 ? "+" + score + " points" : "Miss";
+            UpdateUi(dartsLanded % DartsPerTurn == 0 ? result + ". Turn over: " + turnScore : result);
+        }
+
         public void ReportHit(int score, Vector3 worldPoint)
         {
-            totalScore += score;
-            UpdateUi(score > 0 ? "+" + score + " points" : "Miss");
+            Land(score);
         }
 
         public void ResetRound()
         {
             totalScore = 0;
             dartsThrown = 0;
+            dartsLanded = 0;
+            turnScore = 0;
 
             foreach (DartProjectile dart in FindObjectsOfType<DartProjectile>())
                 Destroy(dart.gameObject);
@@ -92,24 +161,30 @@ namespace ARDarts
             }
 
             Pose pose = RaycastHits[0].pose;
-            board = Instantiate(dartboardPrefab, pose.position, BoardRotation(pose.position)).transform;
+            board = Instantiate(dartboardPrefab, pose.position, BoardRotation(pose)).transform;
             if (anchorManager != null)
                 board.gameObject.AddComponent<ARAnchor>();
 
-            if (planeManager != null)
-                planeManager.enabled = false;
+            ShowSurfaces(false);
 
             UpdateUi("Board placed. Aim at it and flick up to throw.");
         }
 
-        private Quaternion BoardRotation(Vector3 boardPosition)
+        /// <summary>Upright, with the 20 at the top. Flat on a wall, or facing the player on any other surface.</summary>
+        private Quaternion BoardRotation(Pose surface)
         {
-            Vector3 toCamera = arCamera.transform.position - boardPosition;
-            toCamera.y = 0f;
-            if (toCamera.sqrMagnitude < 0.001f)
-                toCamera = -arCamera.transform.forward;
+            Vector3 toCamera = arCamera.transform.position - surface.position;
+            bool isWall = Mathf.Abs(surface.up.y) < 0.5f;
+            Vector3 front = isWall ? surface.up * Mathf.Sign(Vector3.Dot(surface.up, toCamera)) : toCamera;
+            front.y = 0f;
+            if (front.sqrMagnitude < 0.001f)
+            {
+                front = -arCamera.transform.forward;
+                front.y = 0f;
+            }
 
-            return Quaternion.LookRotation(toCamera.normalized, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);
+            // Local +Y is the front of the board and local +Z points to the 20.
+            return Quaternion.LookRotation(Vector3.up, front.normalized);
         }
 
         private void HandleThrowTouch(Touch touch)

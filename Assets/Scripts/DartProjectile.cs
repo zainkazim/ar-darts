@@ -7,6 +7,7 @@ namespace ARDarts
     {
         [SerializeField] private float noseOffset = 0.12f;
         [SerializeField] private float alignmentSpeed = 12f;
+        [SerializeField] private float missAfterSeconds = 3f;
 
         private Rigidbody body;
         private bool stuck;
@@ -21,6 +22,13 @@ namespace ARDarts
             body.velocity = velocity;
             body.angularVelocity = Vector3.zero;
             transform.rotation = Quaternion.LookRotation(velocity.normalized, Vector3.up);
+            Invoke(nameof(Miss), missAfterSeconds);
+        }
+
+        private void Miss()
+        {
+            gameManager.ReportMiss();
+            Destroy(gameObject);
         }
 
         private void Awake()
@@ -48,6 +56,7 @@ namespace ARDarts
 
             ContactPoint contact = collision.GetContact(0);
             stuck = true;
+            CancelInvoke(nameof(Miss));
             body.isKinematic = true;
             body.velocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
