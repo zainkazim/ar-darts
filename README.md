@@ -48,4 +48,17 @@ Move the mouse to aim the yellow cross. Hold the left button, flick up and let g
 ## Tests
 `sh Tests/run.sh` checks the scoring (303 checks) on Windows without Unity.
 
-**Status:** the PC version was played with mouse throws on Windows. The phone version's board placing, throwing, scoring and reset were checked in Unity with simulated throws, and the Android APK builds. It has not yet been tried on a phone.
+## Progress since the first version (December 2026)
+The first version could place a board on a surface, throw darts and add up a score. Running it in Unity and checking it against a real dartboard led to these changes:
+
+| Before | Now | How it was checked |
+|---|---|---|
+| Throws aimed at the middle dropped below it, and slower throws missed the board | Darts fly to the point that is aimed at, at any throwing speed | Simulated throws in Unity: at the middle 25 or 50 points, slightly beside it 6 or 18, far beside it a miss |
+| The board's picture and its scoring were made separately, and the bullseye rings were twice the regulation size | Both come from `DartboardLayout.cs`, with regulation measurements | 303 scoring checks |
+| Found surfaces were invisible | They turn blue until the board is placed | Not yet checked on a phone |
+| A dart that missed was never reported | It counts as a miss after three seconds, and three darts make a turn | Simulated throws |
+| **Reset** could not be pressed, and the board could not be moved | **Reset** works, and there is a **Move board** button | **Reset** was pressed in the PC version, moving was simulated |
+| Darts looked black because the scene had no light | The scene has a light | Pictures from Unity |
+| Only for Android phones with ARCore | Also a PC version, and both are ready to download | Played with mouse throws on Windows; the Android app builds |
+
+**Still open:** a test on a real Android phone, and an iPhone build, which needs a Mac.
