@@ -55,24 +55,35 @@ namespace ARDartsEditor
         [MenuItem("Tools/AR Darts/Build Android APK")]
         public static void BuildAndroidApk()
         {
+            BuildApp(BuildTargetGroup.Android, BuildTarget.Android, "ARDarts.apk");
+        }
+
+        [MenuItem("Tools/AR Darts/Build PC Version")]
+        public static void BuildPcVersion()
+        {
+            BuildApp(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64, "PC/AR Darts.exe");
+        }
+
+        private static void BuildApp(BuildTargetGroup group, BuildTarget target, string file)
+        {
             Build();
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             string buildsPath = Path.Combine(projectRoot, "Builds");
             Directory.CreateDirectory(buildsPath);
 
-            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+            EditorUserBuildSettings.SwitchActiveBuildTarget(group, target);
             BuildPlayerOptions options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = Path.Combine(buildsPath, "ARDarts.apk"),
-                target = BuildTarget.Android,
-                targetGroup = BuildTargetGroup.Android,
+                locationPathName = Path.Combine(buildsPath, file),
+                target = target,
+                targetGroup = group,
                 options = BuildOptions.None
             };
 
             BuildReport report = BuildPipeline.BuildPlayer(options);
             if (report.summary.result != BuildResult.Succeeded)
-                throw new System.InvalidOperationException("The APK was not built: " + report.summary.totalErrors + " errors.");
+                throw new System.InvalidOperationException(file + " was not built: " + report.summary.totalErrors + " errors.");
         }
 
         private static void EnsureFolders()
@@ -190,7 +201,7 @@ namespace ARDartsEditor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             GameObject arSession = new GameObject("AR Session");
-            arSession.AddComponent<ARSession>();
+            ARSession session = arSession.AddComponent<ARSession>();
 
             GameObject origin = new GameObject("AR Session Origin");
             ARSessionOrigin sessionOrigin = origin.AddComponent<ARSessionOrigin>();
@@ -238,9 +249,38 @@ namespace ARDartsEditor
             serialized.FindProperty("moveButton").objectReferenceValue = move;
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
+            AddPcMode(manager, session, camera, canvas.transform);
+
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             Selection.activeObject = managerObject;
+        }
+
+        /// <summary>The wall and the aiming mark stay hidden on a phone.</summary>
+        private static void AddPcMode(ARDartsGameManager manager, ARSession session, Camera camera, Transform canvas)
+        {
+            GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            wall.name = "PC Wall";
+            wall.transform.position = new Vector3(0f, 1.73f, 2.4f);
+            wall.transform.localScale = new Vector3(12f, 8f, 1f);
+            wall.GetComponent<Renderer>().sharedMaterial = Material("PC Wall", new Color(0.36f, 0.42f, 0.46f), "Unlit/Color");
+            Object.DestroyImmediate(wall.GetComponent<Collider>());
+            wall.SetActive(false);
+
+            GameObject crosshair = TextElement(canvas, "PC Crosshair", "+", 60, TextAnchor.MiddleCenter).gameObject;
+            crosshair.GetComponent<Text>().color = new Color(1f, 0.85f, 0.1f);
+            RectTransform rect = crosshair.GetComponent<RectTransform>();
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(100f, 100f);
+            crosshair.SetActive(false);
+
+            SerializedObject serialized = new SerializedObject(new GameObject("PC Mode").AddComponent<PcMode>());
+            serialized.FindProperty("game").objectReferenceValue = manager;
+            serialized.FindProperty("session").objectReferenceValue = session;
+            serialized.FindProperty("playerCamera").objectReferenceValue = camera;
+            serialized.FindProperty("room").objectReferenceValue = wall;
+            serialized.FindProperty("crosshair").objectReferenceValue = crosshair;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static GameObject CreateCanvas(out Text status, out Text score, out Text darts, out Button reset, out Button move)
@@ -360,6 +400,10 @@ namespace ARDartsEditor
             // This ARCore version does not support Vulkan.
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 1280;
+            PlayerSettings.defaultScreenHeight = 720;
+            PlayerSettings.resizableWindow = true;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.allowedAutorotateToLandscapeLeft = false;
             PlayerSettings.allowedAutorotateToLandscapeRight = false;

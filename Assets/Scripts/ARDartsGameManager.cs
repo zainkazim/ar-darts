@@ -42,9 +42,11 @@ namespace ARDarts
         private int dartsLanded;
         private int turnScore;
         private const int DartsPerTurn = 3;
+        private const float PcSideways = 0.15f;
         private Vector2 touchStart;
         private float touchStartTime;
         private bool touchBeganOnButton;
+        private bool onPc;
 
         private void Start()
         {
@@ -53,7 +55,7 @@ namespace ARDarts
             if (moveButton != null)
                 moveButton.onClick.AddListener(MoveBoard);
 
-            UpdateUi("Scan a wall or clear surface, then tap to place the board.");
+            UpdateUi(onPc ? Ready : "Scan a wall or clear surface, then tap to place the board.");
         }
 
         private void OnEnable()
@@ -68,6 +70,9 @@ namespace ARDarts
 
         private void OnSessionChanged(ARSessionStateChangedEventArgs change)
         {
+            if (onPc)
+                return;
+
             if (change.state == ARSessionState.Unsupported)
                 UpdateUi("This phone does not support augmented reality.");
             else if (change.state == ARSessionState.NeedsInstall)
@@ -76,7 +81,7 @@ namespace ARDarts
 
         private void Update()
         {
-            if (Input.touchCount == 0)
+            if (onPc || Input.touchCount == 0)
                 return;
 
             Touch touch = Input.GetTouch(0);
@@ -92,6 +97,15 @@ namespace ARDarts
             }
 
             HandleThrowTouch(touch);
+        }
+
+        /// <summary>Hangs the board at a fixed place. PcMode calls this instead of waiting for a tap on a real surface.</summary>
+        public void StartOnPc(Vector3 position, Quaternion rotation)
+        {
+            onPc = true;
+            moveButton.gameObject.SetActive(false);
+            board = Instantiate(dartboardPrefab, position, rotation).transform;
+            UpdateUi(Ready);
         }
 
         public void ReportMiss()
@@ -146,7 +160,7 @@ namespace ARDarts
             foreach (DartProjectile dart in FindObjectsOfType<DartProjectile>())
                 Destroy(dart.gameObject);
 
-            UpdateUi(board == null ? "Tap to place the board." : "Aim at the board and flick up to throw.");
+            UpdateUi(board == null ? "Tap to place the board." : Ready);
         }
 
         private void TryPlaceBoard(Touch touch)
@@ -199,8 +213,16 @@ namespace ARDarts
             if (touch.phase != TouchPhase.Ended)
                 return;
 
-            Vector2 swipe = touch.position - touchStart;
-            float elapsed = Mathf.Max(Time.time - touchStartTime, 0.05f);
+            Flick(touch.position - touchStart, Time.time - touchStartTime);
+        }
+
+        private string Ready => onPc
+            ? "Aim with the mouse. Hold the button, flick up and let go."
+            : "Aim at the board and flick up to throw.";
+
+        public void Flick(Vector2 swipe, float seconds)
+        {
+            float elapsed = Mathf.Max(seconds, 0.05f);
 
             if (swipe.y < minSwipePixels)
             {
@@ -210,10 +232,10 @@ namespace ARDarts
 
             float speed01 = Mathf.Clamp01((swipe.y / elapsed) / 2200f);
             float speed = Mathf.Lerp(minThrowSpeed, maxThrowSpeed, speed01);
-            ThrowDart(speed);
+            ThrowDart(speed, swipe.x / swipe.y);
         }
 
-        private void ThrowDart(float speed)
+        private void ThrowDart(float speed, float slant)
         {
             Vector3 spawnPosition = arCamera.transform.position
                 + arCamera.transform.forward * spawnForwardOffset
@@ -222,7 +244,10 @@ namespace ARDarts
             // The point on the board the phone is aimed at, pulled a little towards the middle.
             float distance = Vector3.Distance(board.position, arCamera.transform.position);
             Vector3 aimPoint = arCamera.transform.position + arCamera.transform.forward * distance;
-            aimPoint = Vector3.Lerp(aimPoint, board.position, aimAssistStrength);
+            if (onPc)
+                aimPoint += arCamera.transform.right * slant * PcSideways; // no help on a PC: a crooked flick goes sideways
+            else
+                aimPoint = Vector3.Lerp(aimPoint, board.position, aimAssistStrength);
 
             // Thrown slightly upwards, so that gravity brings the dart back to the aimed point.
             Vector3 path = aimPoint - spawnPosition;
