@@ -33,10 +33,10 @@ flowchart LR
 
 ## Building
 1. Open the folder in Unity 2020.3.49f1 and let the packages resolve.
-2. The first time, the scene, prefabs and materials are rebuilt by themselves; commit them afterwards. To do it by hand, choose **Tools > AR Darts > Rebuild Playable Scene**.
+2. The scene is ready to use. To rebuild it from code, choose **Tools > AR Darts > Rebuild Playable Scene**.
 3. **Tools > AR Darts > Build Android APK** writes `Builds/ARDarts.apk`. It runs on ARCore-capable Android devices.
 
 ## Tests
 `sh Tests/run.sh` checks the scoring (303 checks) on Windows without Unity.
 
-**Status:** the code compiles against the Unity 2020.3.49f1 libraries. The rebuilt scene and the app have not yet been run in Unity or on a phone.
+**Status:** the scene runs in Unity 2020.3.49f1, where placing the board, throwing, scoring and reset were checked with simulated throws. The Android APK builds. It has not yet been tried on a phone.

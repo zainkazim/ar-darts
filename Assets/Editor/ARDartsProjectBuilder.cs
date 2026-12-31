@@ -212,6 +212,11 @@ namespace ARDartsEditor
             cameraObject.AddComponent<ARPoseDriver>();
             sessionOrigin.camera = camera;
 
+            // Without a light the darts look black.
+            Light light = new GameObject("Light").AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.transform.rotation = Quaternion.Euler(50f, 30f, 0f);
+
             GameObject canvas = CreateCanvas(out Text status, out Text score, out Text darts, out Button reset, out Button move);
 
             // Without this the Reset button cannot be pressed.

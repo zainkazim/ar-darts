@@ -219,16 +219,19 @@ namespace ARDarts
                 + arCamera.transform.forward * spawnForwardOffset
                 - arCamera.transform.up * spawnDownOffset;
 
-            Vector3 aimDirection = arCamera.transform.forward;
-            if (board != null && aimAssistStrength > 0f)
-            {
-                Vector3 assisted = (board.position - spawnPosition).normalized;
-                aimDirection = Vector3.Slerp(aimDirection, assisted, aimAssistStrength).normalized;
-            }
+            // The point on the board the phone is aimed at, pulled a little towards the middle.
+            float distance = Vector3.Distance(board.position, arCamera.transform.position);
+            Vector3 aimPoint = arCamera.transform.position + arCamera.transform.forward * distance;
+            aimPoint = Vector3.Lerp(aimPoint, board.position, aimAssistStrength);
 
-            GameObject dartObject = Instantiate(dartPrefab, spawnPosition, Quaternion.LookRotation(aimDirection, Vector3.up));
+            // Thrown slightly upwards, so that gravity brings the dart back to the aimed point.
+            Vector3 path = aimPoint - spawnPosition;
+            float flightTime = path.magnitude / speed;
+            Vector3 velocity = path / flightTime - Physics.gravity * flightTime * 0.5f;
+
+            GameObject dartObject = Instantiate(dartPrefab, spawnPosition, Quaternion.LookRotation(velocity, Vector3.up));
             DartProjectile dart = dartObject.GetComponent<DartProjectile>();
-            dart.Launch(aimDirection * speed, this);
+            dart.Launch(velocity, this);
 
             dartsThrown++;
             UpdateUi("Dart thrown");
